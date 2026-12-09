@@ -1,0 +1,42 @@
+<?php
+// D5: DB::select / selectOne / scalar — PDO sqlite's fetch types, bindings
+// (positional, named, mixed, too few / too many, PDO::PARAM_STR for floats).
+DB::select('select * from users order by id');
+DB::select('select id, title, views from posts where views > ? order by views desc', [40]);
+DB::select('select 1 as a, 1.5 as b, null as c, \'text\' as d, x\'00ff\' as e, -0.0 as f, 9223372036854775807 as g, 0.1 + 0.2 as h');
+DB::select('select ? as a, ? as b, ? as c, ? as d, ? as e', [1, 1.5, true, null, 'x']);
+DB::select('select typeof(?) as a, typeof(?) as b, typeof(?) as c, typeof(?) as d, typeof(?) as e', [1, 1.5, false, null, '7']);
+DB::select('select ? as a', [1e100]);
+DB::select('select ? as a', [-0.0]);
+DB::select('select ? || ? as a, ? + 1 as b', [1.10, 2.0, '2']);
+DB::select('select name from users where id = :id', ['id' => 2]);
+DB::select('select :a as x, :a as y, :b as z', ['a' => 5, 'b' => 'q']);
+DB::select('select name from users where id = :id', [':id' => 3]);
+DB::select('select ? as a, :x as b', ['x' => 1]);
+DB::select('select ?1 as a, ?2 as b, ?1 as c', [1, 2]);
+DB::select('select ? as a, ? as b', [1]);
+DB::select('select ? as a', [1, 2]);
+DB::select('select ? as a', [5 => 1]);
+DB::select('select :a as x', ['b' => 5]);
+DB::select('select @a as x', ['a' => 5]);
+DB::select('select * from users where id = ?', ['1']);
+DB::select('select * from posts where user_id = ? and views > ?', [1, '50']);
+DB::select('select id from users where 0');
+DB::select('select 1 as a; select 2 as b');
+DB::select('select 1 as a, 2 as a');
+DB::select('select count(*), max(views), min(id) from posts');
+DB::select(' ');
+DB::select('-- nothing');
+DB::select('');
+DB::selectOne('select name, email from users where id = ?', [1]);
+DB::selectOne('select name from users where id = ?', [99]);
+DB::scalar('select count(*) from posts');
+DB::scalar('select title from posts where id = ?', [3]);
+DB::scalar('select 1 where 0');
+DB::scalar('select 1, 2');
+DB::select('select ? as a', [[1, 2]]);
+DB::connection()->select('select ? as v', ['via the connection']);
+DB::select('select * from users where id in (?, ?) order by id desc', [1, 3]);
+DB::select("select json_object('a', 1, 'b', json_array(1, 2)) as j");
+DB::select('insert into users (name, email) values (?, ?) returning id, name', ['Returning', 'ret@example.com']);
+DB::select('create table t (a)');

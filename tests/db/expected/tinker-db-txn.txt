@@ -1,0 +1,29 @@
+0
+[null,1,true,null,0]
+[{"name":"T"}]
+[null,true,null,0,[{"n":4}]]
+[null,null,2,true,null,1,[{"n":4}],null]
+[null,true,null,true,null,true,null,1,null,[{"name":"Ada Lovelace"},{"name":"Alan Turing"},{"name":"Grace Hopper"},{"name":"T"},{"name":"L1"}]]
+[null,true,1]
+[{"n":0}]
+null
+null
+[null,null,0]
+[null,null,0]
+[{"a":1}]
+[1,"sqlite"]
+true
+[{"name":"Tx"}]
+ERROR Illuminate\Database\QueryException: SQLSTATE[HY000]: General error: 1 near "bogus": syntax error (Connection: sqlite, Database: <db>, SQL: bogus)
+[{"n":0}]
+ERROR DivisionByZeroError: Division by zero
+2
+[true,1]
+ERROR Illuminate\Database\QueryException: SQLSTATE[HY000]: General error: 1 near "bogus": syntax error (Connection: sqlite, Database: <db>, SQL: bogus)
+null
+ERROR PDOException: There is no active transaction
+ERROR PDOException: SQLSTATE[HY000]: General error: 1 no such savepoint: trans2
+ERROR PDOException: SQLSTATE[HY000]: General error: 1 cannot start a transaction within a transaction
+ERROR Illuminate\Database\QueryException: SQLSTATE[HY000]: General error: 1 cannot start a transaction within a transaction (Connection: sqlite, Database: <db>, SQL: begin)
+[true,true,true,1]
+4

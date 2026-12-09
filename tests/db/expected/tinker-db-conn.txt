@@ -1,0 +1,19 @@
+"sqlite"
+"sqlite"
+["sqlite","sqlite","",0,false]
+"<db>"
+"<db>"
+ERROR InvalidArgumentException: Database connection [mysql] not configured.
+ERROR InvalidArgumentException: Database connection [nope] not configured.
+ERROR BadMethodCallException: Method Illuminate\Database\SQLiteConnection::nosuch does not exist.
+ERROR BadMethodCallException: Method Illuminate\Database\SQLiteConnection::nosuch does not exist.
+"{}"
+[null,true,null,false]
+[]
+[null,[{"a":1}],true,[["select ? as a",[1],"write",true],["insert into users (name, email) values (:n, :e)",{"n":"Q","e":"q@example.com"},"write",true]]]
+[null,[{"1":1}],null,[]]
+[null,[{"1":1}],1,null,[{"2":2}],1]
+ERROR Illuminate\Database\QueryException: SQLSTATE[HY000]: General error: 1 near "bogus": syntax error (Connection: sqlite, Database: <db>, SQL: bogus)
+[null,true,["select 1; select 2"]]
+[null,[{"x":3}],["select 3 as x"]]
+ERROR BadMethodCallException: Method Illuminate\Database\SQLiteConnection::connection does not exist.
