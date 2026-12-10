@@ -36,3 +36,5 @@ _drv_sqlite:
 .if (. - _drv_sqlite) != DRV_SIZE
 .error "sqlite.s: the table does not match DRV_SIZE"
 .endif
+
+DRIVER "db.sqlite", _drv_sqlite  /* Connection finds it by name (registry.inc) */

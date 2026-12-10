@@ -15,6 +15,7 @@
 //    void    _db_request_end()         roll back what the request left open,
 //                                      reset the per-request state
 //    void    _db_thread_exit(conn)     close and free (the thread is ending)
+//    void    _db_on_thread_exit(ctx)   HOOK_THREAD_EXIT: _db_thread_exit of ctx's connection
 //    (p, l)  _db_cat(p1, l1, p2, l2)   arena concatenation, NUL-terminated
 //
 //  One connection per thread (the thread's SQL block, SQT_CONN), opened at
@@ -463,8 +464,10 @@ FN _db_conn
     bl _heap_alloc
     cbz x0, 90f
     mov x22, x0
-    LA x9, _drv_sqlite
-    str x9, [x22, #CN_DRV]
+    LSTR x0, "db.sqlite"            // the drivers registry (Drivers/sqlite.s registers it)
+    bl _driver_find
+    cbz x0, 91f
+    str x0, [x22, #CN_DRV]
     LA x9, l_sqlite
     str x9, [x22, #CN_NAME]
     LA x0, l_env_db                 // 'database' => env('DB_DATABASE',
@@ -553,6 +556,12 @@ FN _db_conn
 91: mov x0, x22
     bl _heap_free
 90: LA x0, l_e_oom
+    bl _val_set_error
+    mov x0, #0
+    LEAVE
+91: mov x0, x22                     // no sqlite driver linked into this program
+    bl _heap_free
+    LSTR x0, "Database driver [sqlite] is not linked"
     bl _val_set_error
     mov x0, #0
     LEAVE
@@ -693,6 +702,18 @@ FN _db_request_end
     str xzr, [x19, #CN_QLOG]
     str xzr, [x19, #CN_FRESH]
     LEAVE
+9:  ret
+
+// void _db_on_thread_exit(ctx) — HOOK_THREAD_EXIT (order 10, Database/registry.s):
+// an exiting worker's connection is closed and freed before the SQL engine
+// frees the block that points at it (its hook runs at order 20)
+FN _db_on_thread_exit
+    cbz x0, 9f
+    ldr x9, [x0, #TC_SQL]
+    cbz x9, 9f
+    ldr x0, [x9, #SQT_CONN]
+    str xzr, [x9, #SQT_CONN]
+    b _db_thread_exit
 9:  ret
 
 // void _db_thread_exit(conn) — the thread's SQL block is being freed
