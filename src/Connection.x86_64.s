@@ -6,30 +6,28 @@
 #  Concerns/ManagesTransactions.php, QueryException.php,
 #  Connectors/SQLiteConnector.php. x86-64 port of Connection.arm64.s.
 #
-#    (t,a,b) _db_facade(name_ptr, name_len, argv, argc)   DB::<name>(...)
-#    (t,a,b) _db_method(recv_slot, name_ptr, name_len, argv, argc)
+#    (t,a,b) _database_facade(name_ptr, name_len, argv, argc)   DB::<name>(...)
+#    (t,a,b) _database_method(recv_slot, name_ptr, name_len, argv, argc)
 #                                      a method of a connection object
-#    CONN*   _db_conn(name_ptr, name_len)   the thread's connection (len 0 =
+#    CONN*   _database_conn(name_ptr, name_len)   the thread's connection (len 0 =
 #                                      the default); 0 + an exception when
 #                                      the name is not configured
-#    void    _db_request_end()         roll back what the request left open,
+#    void    _database_request_end()         roll back what the request left open,
 #                                      reset the per-request state
-#    void    _db_thread_exit(conn)     close and free (the thread is ending)
-#    void    _db_on_thread_exit(ctx)   HOOK_THREAD_EXIT: _db_thread_exit of ctx's connection
-#    (p, l)  _db_cat(p1, l1, p2, l2)   arena concatenation, NUL-terminated
+#    void    _database_thread_exit(conn)     close and free (the thread is ending)
+#    void    _database_on_thread_exit(ctx)   HOOK_THREAD_EXIT: _database_thread_exit of ctx's connection
+#    (p, l)  _database_cat(p1, l1, p2, l2)   arena concatenation, NUL-terminated
 #
-#  One connection per thread (the thread's SQL block, SQT_CONN), opened at
+#  One connection per thread (T_db_conn, database/tvars.inc), opened at
 #  its first query and kept across requests, like a persistent PDO; its
 #  connector PRAGMAs run again at the first query of every request (Laravel
-#  connects per request). Errors are PHP exceptions (_val_throw): the class
+#  connects per request). Errors are PHP exceptions (_core_val_throw): the class
 #  and message Laravel throws.
 #
 #  Register mapping: arm64 x19..x23 → rbx, r12..r15; x24..x28 live in
 #  frame locals (named per function).
 # ============================================================================
 .include "ingot.inc"
-.include "sqlite.inc"
-.include "sql.inc"
 .include "db.inc"
 
 .equ K_SELECT, 0
@@ -193,7 +191,7 @@ Lda1_\@:
 .macro THROW cls, msg
     LA rdi, \cls
     LA rsi, \msg
-    call _val_throw
+    call _core_val_throw
 .endm
 
 # call the driver's function at offset \off (CN_DRV of rbx); clobbers rax
@@ -233,7 +231,7 @@ Ld_int:                             # rax = n
 Ld_cstr:                            # rax = cstr
     mov rbx, rax
     mov rdi, rax
-    call _str_len
+    call _core_str_len
     mov rcx, rax
     mov rdx, rbx
     mov eax, V_STR
@@ -248,32 +246,32 @@ Ld_arr:                             # rax = ARR*
 #  Small helpers
 # ===========================================================================
 
-# (p, l) _db_cat(p1, l1, p2, l2) — a new arena string p1 + p2 (NUL after it)
-FN _db_cat
+# (p, l) _database_cat(p1, l1, p2, l2) — a new arena string p1 + p2 (NUL after it)
+FN _database_cat
     ENTER
     mov rbx, rdi
     mov r12, rsi
     mov r13, rdx
     mov r14, rcx
     lea rdi, [r12 + r14 + 1]
-    call _arena_alloc
+    call _core_arena_alloc
     test rax, rax
     jz 8f
     mov r15, rax
     mov rdi, rax
     mov rsi, rbx
     mov rdx, r12
-    call _mem_copy
+    call _core_mem_copy
     mov rdi, rax
     mov rsi, r13
     mov rdx, r14
-    call _mem_copy
+    call _core_mem_copy
     mov byte ptr [rax], 0
     mov rax, r15
     lea rdx, [r12 + r14]
     LEAVE
 8:  LA rdi, l_e_oom
-    call _val_set_error
+    call _core_val_set_error
     LA rax, l_empty
     xor edx, edx
     LEAVE
@@ -287,12 +285,12 @@ cat_cstr:
     mov r12, rsi
     mov r13, rdx
     mov rdi, rdx
-    call _str_len
+    call _core_str_len
     mov rcx, rax
     mov rdi, rbx
     mov rsi, r12
     mov rdx, r13
-    call _db_cat
+    call _database_cat
     pop r13
     pop r12
     pop rbx
@@ -308,12 +306,12 @@ cat_int:
     mov edi, V_INT
     mov rsi, rdx
     xor edx, edx
-    call _val_to_str
+    call _core_val_to_str
     mov rcx, rdx
     mov rdx, rax
     mov rdi, rbx
     mov rsi, r12
-    call _db_cat
+    call _database_cat
     add rsp, 8
     pop r12
     pop rbx
@@ -353,7 +351,7 @@ contains:
     mov r13, rdx
     mov r15, rcx
     mov rdi, rdx
-    call _str_len
+    call _core_str_len
     mov r14, rax
     xor ecx, ecx                    # start offset
 1:  lea r8, [rcx + r14]
@@ -392,12 +390,12 @@ env:
     jz 1f
     mov rbx, rax
     mov rdi, rax
-    call _str_len
+    call _core_str_len
     mov rdx, rax
     mov rax, rbx
     jmp 9f
 1:  mov rdi, rbx
-    call _env
+    call _dotenv_env
     test rax, rax
     jnz 9f
     xor edx, edx
@@ -412,14 +410,14 @@ heap_cstr:
     mov rbx, rdi
     mov r12, rsi
     lea rdi, [rsi + 1]
-    call _heap_alloc
+    call _core_heap_alloc
     test rax, rax
     jz 9f
     mov r13, rax
     mov rdi, rax
     mov rsi, rbx
     mov rdx, r12
-    call _mem_copy
+    call _core_mem_copy
     mov byte ptr [rax], 0
     mov rax, r13
 9:  pop r13
@@ -431,7 +429,7 @@ heap_cstr:
 concurrency_error:
     ENTER
     mov rbx, rdi
-    call _str_len
+    call _core_str_len
     mov r12, rax
     LA r13, l_concurrency
 1:  mov rdx, qword ptr [r13]
@@ -472,7 +470,7 @@ bind_value:
     xor ecx, ecx
     ret
 2:  sub rsp, 8
-    call _val_to_str
+    call _core_val_to_str
     mov rcx, rdx
     mov rdx, rax
     mov eax, V_STR
@@ -483,10 +481,10 @@ bind_value:
 #  Connections
 # ===========================================================================
 
-# CONN* _db_conn(name_ptr, name_len)
+# CONN* _database_conn(name_ptr, name_len)
 #   rbx/r12 name, r13 SQL block, r14 conn, r15 DB_FOREIGN_KEYS value;
 #   [rsp] its length, [rsp + 8] the parsed setting
-FN _db_conn
+FN _database_conn
     ENTER 16
     mov rbx, rdi
     mov r12, rsi
@@ -503,26 +501,22 @@ FN _db_conn
 1:  mov rdi, rbx
     mov rsi, r12
     LA rdx, l_sqlite
-    call _slice_eq_cstr
+    call _core_slice_eq_cstr
     test rax, rax
     jz 80f
-    call _sqlt_get
-    test rax, rax
-    jz 90f
-    mov r13, rax
-    mov r14, qword ptr [r13 + SQT_CONN]
+    TLDG r14, T_db_conn             # the thread's connection
     test r14, r14
     jnz 70f
     # --- the connection, configured as config/database.php's sqlite block
     mov edi, CN_SIZE
-    call _heap_alloc
+    call _core_heap_alloc
     test rax, rax
     jz 90f
     mov r14, rax
     LSTR rdi, "db.sqlite"           # the drivers registry (Drivers/sqlite.s registers it)
-    call _driver_find
+    call _core_driver_find
     test rax, rax
-    jz 91f
+    jz 92f
     mov qword ptr [r14 + CN_DRV], rax
     LA rax, l_sqlite
     mov qword ptr [r14 + CN_NAME], rax
@@ -533,11 +527,11 @@ FN _db_conn
     sub rsp, 1024
     mov rdi, rsp
     mov esi, 992
-    call _sys_getcwd
+    call _platform_sys_getcwd
     test rax, rax
     jnz 2f
     mov rdi, rsp
-    call _str_len
+    call _core_str_len
     mov rsi, rax
     mov rdi, rsp
     LA rdx, l_dbfile
@@ -573,7 +567,7 @@ FN _db_conn
     mov rdi, r15
     mov rsi, qword ptr [rsp]
     LA rdx, l_zero
-    call _slice_eq_cstr
+    call _core_slice_eq_cstr
     test rax, rax
     jnz 5f
     cmp qword ptr [rsp], 0
@@ -590,33 +584,34 @@ FN _db_conn
     mov qword ptr [rsp + 8], 1
 5:  mov rax, qword ptr [rsp + 8]
     mov qword ptr [r14 + CN_FK], rax
-6:  mov qword ptr [r13 + SQT_CONN], r14
+6:  TSTG r14, T_db_conn
 70: mov rax, r14
     LEAVE
 80: LA rdi, l_nc1                   # DatabaseManager::configuration()
     mov esi, 21
     mov rdx, rbx
     mov rcx, r12
-    call _db_cat
+    call _database_cat
     mov rdi, rax
     mov rsi, rdx
     LA rdx, l_nc2
     call cat_cstr
     mov rsi, rax
     LA rdi, l_exc_arg
-    call _val_throw
+    call _core_val_throw
     xor eax, eax
     LEAVE
 91: mov rdi, r14
-    call _heap_free
+    call _core_heap_free
 90: LA rdi, l_e_oom
-    call _val_set_error
+    call _core_val_set_error
     xor eax, eax
     LEAVE
-91: mov rdi, r14                    # no sqlite driver linked into this program
-    call _heap_free
-    LSTR rdi, "Database driver [sqlite] is not linked"
-    call _val_set_error
+92: mov rdi, r14                    # no sqlite driver linked into this program
+    call _core_heap_free                 # (ConnectionFactory::createConnector)
+    LA rdi, l_exc_arg
+    LSTR rsi, "Unsupported driver [sqlite]."
+    call _core_val_throw
     xor eax, eax
     LEAVE
 
@@ -632,11 +627,11 @@ ensure_open:
     mov r13, qword ptr [rbx + CN_DB]
     mov rdi, r13                    # in-memory databases: not supported
     LA rsi, l_memory
-    call _str_cmp_eq
+    call _core_str_cmp_eq
     test rax, rax
     jnz 82f
     mov rdi, r13
-    call _str_len
+    call _core_str_len
     mov r14, rax
     mov rdi, r13
     mov rsi, r14
@@ -648,7 +643,7 @@ ensure_open:
     mov rdi, r13
     mov rsi, r14
     LA rdx, l_file
-    call _slice_starts_cstr
+    call _core_slice_starts_cstr
     test rax, rax
     jnz 82f
     mov rdi, r13                    # realpath(): it must exist
@@ -682,22 +677,22 @@ ensure_open:
     mov esi, 23
     mov rdx, r13
     mov rcx, r14
-    call _db_cat
+    call _database_cat
     mov rdi, rax
     mov rsi, rdx
     LA rdx, l_ne2
     call cat_cstr
     mov rsi, rax
     LA rdi, l_exc_noexist
-    call _val_throw
+    call _core_val_throw
     mov eax, 1
     LEAVE
-82: mov edx, SQ_CANTOPEN
+82: mov edx, DB_E_CANTOPEN
 83: mov rdi, rdx                    # PDO's connect error
     DCALL DRV_OPENERR
     mov rsi, rax
     LA rdi, l_exc_pdo
-    call _val_throw
+    call _core_val_throw
     mov eax, 1
     LEAVE
 84: mov rdi, rbx
@@ -713,7 +708,7 @@ pdo_throw:
     DCALL DRV_ERROR
     mov rsi, rax
     LA rdi, l_exc_pdo
-    call _val_throw
+    call _core_val_throw
     pop rbx
     ret
 
@@ -731,14 +726,11 @@ pdo_exec:
 9:  pop rbx
     ret
 
-# void _db_request_end() — as PHP ends a request: PDO's destructor rolls an
+# void _database_request_end() — as PHP ends a request: PDO's destructor rolls an
 # open transaction back; the next request starts at level 0, without a
 # query log, and runs the connector PRAGMAs again
-FN _db_request_end
-    TLDG rax, TC_SQL
-    test rax, rax
-    jz 9f
-    mov rdi, qword ptr [rax + SQT_CONN]
+FN _database_request_end
+    TLDG rdi, T_db_conn
     test rdi, rdi
     jz 9f
     ENTER
@@ -760,22 +752,20 @@ FN _db_request_end
     LEAVE
 9:  ret
 
-# void _db_on_thread_exit(ctx) — HOOK_THREAD_EXIT (order 10, Database/registry.s):
+# void _database_on_thread_exit(ctx) — HOOK_THREAD_EXIT (order 10, Database/registry.s):
 # an exiting worker's connection is closed and freed before the SQL engine
-# frees the block that points at it (its hook runs at order 20)
-FN _db_on_thread_exit
+# frees its per-thread state (its hook runs at order 20)
+FN _database_on_thread_exit
     test rdi, rdi
     jz 9f
-    mov rax, qword ptr [rdi + TC_SQL]
-    test rax, rax
-    jz 9f
-    mov rdi, qword ptr [rax + SQT_CONN]
-    mov qword ptr [rax + SQT_CONN], 0
-    jmp _db_thread_exit
+    lea rax, [rdi + T_db_conn]
+    mov rdi, qword ptr [rax]
+    mov qword ptr [rax], 0
+    jmp _database_thread_exit
 9:  ret
 
-# void _db_thread_exit(conn) — the thread's SQL block is being freed
-FN _db_thread_exit
+# void _database_thread_exit(conn) — the thread's SQL block is being freed
+FN _database_thread_exit
     test rdi, rdi
     jz 9f
     ENTER
@@ -785,9 +775,9 @@ FN _db_thread_exit
     jz 1f
     DCALL DRV_CLOSE
 1:  mov rdi, qword ptr [rbx + CN_DB]
-    call _heap_free
+    call _core_heap_free
     mov rdi, rbx
-    call _heap_free
+    call _core_heap_free
     LEAVE
 9:  ret
 
@@ -795,9 +785,9 @@ FN _db_thread_exit
 #  Dispatch
 # ===========================================================================
 
-# (t,a,b) _db_facade(name_ptr, name_len, argv, argc) — DB::name(...): the
+# (t,a,b) _database_facade(name_ptr, name_len, argv, argc) — DB::name(...): the
 # DatabaseManager's connection() or a method of the default connection
-FN _db_facade
+FN _database_facade
     ENTER
     mov rbx, rdi
     mov r12, rsi
@@ -816,10 +806,10 @@ FN _db_facade
     mov rdi, qword ptr [r13]
     mov rsi, qword ptr [r13 + 8]
     mov rdx, qword ptr [r13 + 16]
-    call _val_to_str
+    call _core_val_to_str
     mov rdi, rax
     mov rsi, rdx
-1:  call _db_conn
+1:  call _database_conn
     test rax, rax
     jz Ld_null
     mov rcx, rax
@@ -828,7 +818,7 @@ FN _db_facade
     LEAVE
 2:  xor edi, edi
     xor esi, esi
-    call _db_conn
+    call _database_conn
     test rax, rax
     jz Ld_null
     mov rdi, rax
@@ -839,8 +829,8 @@ FN _db_facade
     call dispatch
     LEAVE
 
-# (t,a,b) _db_method(recv_slot, name_ptr, name_len, argv, argc)
-FN _db_method
+# (t,a,b) _database_method(recv_slot, name_ptr, name_len, argv, argc)
+FN _database_method
     mov rdi, qword ptr [rdi + 16]
     jmp dispatch
 
@@ -876,14 +866,14 @@ dispatch:
     mov esi, 45
     mov rdx, r12
     mov rcx, r13
-    call _db_cat
+    call _database_cat
     mov rdi, rax
     mov rsi, rdx
     LA rdx, l_bm2
     call cat_cstr
     mov rsi, rax
     LA rdi, l_exc_badm
-    call _val_throw
+    call _core_val_throw
     jmp Ld_null
 
 # ===========================================================================
@@ -919,7 +909,7 @@ db_run:
     mov rdi, qword ptr [r13]
     mov rsi, qword ptr [r13 + 8]
     mov rdx, qword ptr [r13 + 16]
-    call _val_to_str
+    call _core_val_to_str
     mov qword ptr [rsp + R_Q], rax
     mov qword ptr [rsp + R_QL], rdx
 1:  mov qword ptr [rsp + R_B], 0
@@ -935,7 +925,7 @@ db_run:
     call ensure_open
     test rax, rax
     jnz 90f
-    call _now_us
+    call _platform_now_us
     mov qword ptr [rsp + R_T0], rax
     cmp r12, K_UNPREPARED
     jne 10f
@@ -991,7 +981,7 @@ db_run:
     mov rdx, rax
     LA rdi, l_colon
     mov esi, 1
-    call _db_cat
+    call _database_cat
 14: mov rsi, rax
     mov rdi, r14
     DCALL DRV_BINDNAME
@@ -1015,7 +1005,7 @@ db_run:
     jne 40f
     # --- select: fetchAll(PDO::FETCH_OBJ) ---
     mov edi, 4
-    call _arr_new
+    call _core_arr_new
     mov qword ptr [rsp + R_ROWS], rax
 31: mov rdi, r14
     DCALL DRV_STEP
@@ -1030,7 +1020,7 @@ db_run:
     DCALL DRV_NCOL
     mov r15, rax
     mov rdi, rax
-    call _arr_new
+    call _core_arr_new
     or qword ptr [rax + ARR_FLAGS], ARRF_OBJECT  # a stdClass
     mov qword ptr [rsp + R_ROW], rax
     mov qword ptr [rsp + R_N], 0
@@ -1044,7 +1034,7 @@ db_run:
     mov rdx, rax
     mov esi, V_STR
     mov rdi, qword ptr [rsp + R_ROW]
-    call _arr_slot
+    call _core_arr_slot
     mov qword ptr [rsp + R_SLOT], rax
     mov rdi, r14
     mov rsi, qword ptr [rsp + R_N]
@@ -1056,7 +1046,7 @@ db_run:
     inc qword ptr [rsp + R_N]
     jmp 33b
 34: mov rdi, qword ptr [rsp + R_ROWS]
-    call _arr_push
+    call _core_arr_push
     mov qword ptr [rax], V_ARRAY
     mov rcx, qword ptr [rsp + R_ROW]
     mov qword ptr [rax + 8], rcx
@@ -1083,7 +1073,7 @@ db_run:
     cmp r12, K_SELECT
     jne 61f
     mov edi, 1
-    call _arr_new
+    call _core_arr_new
     mov rdx, rax
     mov eax, V_ARRAY
     jmp 70f
@@ -1096,7 +1086,7 @@ db_run:
     mov qword ptr [rsp + R_RA], rdx
     cmp qword ptr [rbx + CN_LOG], 0
     je 79f
-    call _now_us
+    call _platform_now_us
     sub rax, qword ptr [rsp + R_T0]
     mov r8, rax
     mov rdi, rbx
@@ -1132,13 +1122,13 @@ log_query:
     test rdi, rdi
     jnz 1f
     mov edi, 4
-    call _arr_new
+    call _core_arr_new
     mov qword ptr [rbx + CN_QLOG], rax
     mov rdi, rax
-1:  call _arr_push
+1:  call _core_arr_push
     mov qword ptr [rsp], rax
     mov edi, 4
-    call _arr_new
+    call _core_arr_new
     mov qword ptr [rsp + 8], rax
     mov rcx, qword ptr [rsp]
     mov qword ptr [rcx], V_ARRAY
@@ -1148,7 +1138,7 @@ log_query:
     mov esi, V_STR
     LA rdx, l_k_query
     mov ecx, 5
-    call _arr_slot
+    call _core_arr_slot
     mov qword ptr [rax], V_STR
     mov qword ptr [rax + 8], r13
     mov qword ptr [rax + 16], r14
@@ -1156,13 +1146,13 @@ log_query:
     mov esi, V_STR
     LA rdx, l_k_bindings
     mov ecx, 8
-    call _arr_slot
+    call _core_arr_slot
     mov qword ptr [rsp], rax
     mov rcx, r12
     test rcx, rcx
     jnz 2f
     mov edi, 1
-    call _arr_new
+    call _core_arr_new
     mov rcx, rax
 2:  mov qword ptr [rcx + ARR_OWNER], 0  # shared copy (copy-on-write)
     mov rax, qword ptr [rsp]
@@ -1173,7 +1163,7 @@ log_query:
     mov esi, V_STR
     LA rdx, l_k_time
     mov ecx, 4
-    call _arr_slot
+    call _core_arr_slot
     mov r8, rax
     lea rax, [r15 + 5]              # round(µs / 1000, 2)
     xor edx, edx
@@ -1191,7 +1181,7 @@ log_query:
     mov esi, V_STR
     LA rdx, l_k_rwt
     mov ecx, 13
-    call _arr_slot
+    call _core_arr_slot
     mov qword ptr [rax], V_STR
     LA rcx, l_write
     mov qword ptr [rax + 8], rcx
@@ -1219,7 +1209,7 @@ query_exception:
     DCALL DRV_ERROR
     mov r15, rax                    # the PDO message
     mov rdi, rax
-    call _str_len
+    call _core_str_len
     mov qword ptr [rsp + QE_MLEN], rax
     mov rdi, r15
     mov rsi, rax
@@ -1259,7 +1249,7 @@ query_exception:
     mov rax, qword ptr [rsp + QE_SEG]
     lea rdx, [r12 + rax]
     sub rcx, rax
-    call _db_cat
+    call _database_cat
     mov qword ptr [rsp + QE_P], rax
     mov qword ptr [rsp + QE_L], rdx
     mov rax, qword ptr [rsp + QE_CUR]
@@ -1282,12 +1272,12 @@ query_exception:
     cmp rdi, V_BOOL
     jne 3f
     mov edi, V_INT
-3:  call _val_to_str
+3:  call _core_val_to_str
     mov rcx, rdx
     mov rdx, rax
     mov rdi, qword ptr [rsp + QE_P]
     mov rsi, qword ptr [rsp + QE_L]
-    call _db_cat
+    call _database_cat
     mov qword ptr [rsp + QE_P], rax
     mov qword ptr [rsp + QE_L], rdx
     jmp 1b
@@ -1304,7 +1294,7 @@ query_exception:
     lea rdx, [r12 + rax]
     mov rcx, r13
     sub rcx, rax
-    call _db_cat
+    call _database_cat
     mov rdi, rax
     mov rsi, rdx
     LA rdx, l_m_close
@@ -1320,7 +1310,7 @@ query_exception:
     test rax, rax
     cmovnz rdi, rcx
     mov rsi, qword ptr [rsp + QE_P]
-    call _val_throw
+    call _core_val_throw
     LEAVE
 
 # ===========================================================================
@@ -1528,7 +1518,7 @@ DBH dm_rollback
     DARG 0                          # $toLevel ??= $transactions - 1
     cmp rdi, V_NULL
     jle 1f
-    call _val_to_int
+    call _core_val_to_int
     mov rsi, rax
     jmp 2f
 1:  mov rsi, qword ptr [rbx + CN_TXN]
@@ -1565,7 +1555,7 @@ DBH dm_transaction
     cmp r13, 2
     jb 1f
     DARG 1
-    call _val_to_int
+    call _core_val_to_int
     mov qword ptr [rsp + TX_ATT], rax
 1:  mov qword ptr [rsp + TX_I], 1
 2:  mov rax, qword ptr [rsp + TX_I]
@@ -1580,7 +1570,7 @@ DBH dm_transaction
     mov rdx, qword ptr [rsp + TX_CB + 16]
     lea rcx, [rsp + TX_OBJ]
     mov r8d, 1
-    call _val_call
+    call _core_val_call
     mov qword ptr [rsp + TX_R], rax
     mov qword ptr [rsp + TX_R + 8], rdx
     mov qword ptr [rsp + TX_R + 16], rcx
@@ -1603,7 +1593,7 @@ DBH dm_transaction
     mov qword ptr [rsp + TX_EC], rax
     mov rax, qword ptr fs:[T_val_error]
     mov qword ptr [rsp + TX_EM], rax
-    call _val_clear_error
+    call _core_val_clear_error
     mov rdi, qword ptr [rsp + TX_EM]
     call concurrency_error
     mov qword ptr [rsp + TX_CC], rax
@@ -1615,11 +1605,11 @@ DBH dm_transaction
     mov rdi, rbx                    # deadlock in a nested transaction
     lea rsi, [rax - 1]
     call perform_rollback
-    call _val_clear_error           # (its failure is ignored)
+    call _core_val_clear_error           # (its failure is ignored)
     dec qword ptr [rbx + CN_TXN]
     LA rdi, l_exc_deadlock
     mov rsi, qword ptr [rsp + TX_EM]
-    call _val_throw
+    call _core_val_throw
     jmp 90f
 31: mov rsi, qword ptr [rbx + CN_TXN]   # rollBack()
     dec rsi
@@ -1639,9 +1629,9 @@ DBH dm_transaction
     test rdi, rdi
     jnz 33f
     mov rdi, rsi
-    call _val_set_error
+    call _core_val_set_error
     jmp 90f
-33: call _val_throw
+33: call _core_val_throw
     jmp 90f
 40: # handleCommitTransactionException
     mov rax, qword ptr fs:[T_val_exc]
@@ -1656,7 +1646,7 @@ DBH dm_transaction
     mov rax, qword ptr [rsp + TX_I]
     cmp rax, qword ptr [rsp + TX_ATT]
     jge 90f
-    call _val_clear_error
+    call _core_val_clear_error
     mov rdi, qword ptr [rbx + CN_H]
     DCALL DRV_INTXN
     test rax, rax
@@ -1686,7 +1676,7 @@ DBH dm_get_log
     test rax, rax
     jnz 1f
     mov edi, 1
-    call _arr_new
+    call _core_arr_new
     jmp Ld_arr
 1:  mov qword ptr [rax + ARR_OWNER], 0  # the caller gets a copy
     jmp Ld_arr

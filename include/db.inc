@@ -5,7 +5,7 @@
 // ============================================================================
 
 // --- DRIVER: a PDO driver's operations (one const table per driver, e.g.
-//  _drv_sqlite in framework/Database/Drivers/sqlite.s). Every function takes
+//  _database_drv_sqlite in framework/Database/Drivers/sqlite.s). Every function takes
 //  the driver's handle (connection) or statement as its first argument.
 .equ DRV_NAME,     0    /* cstr: config 'driver' ("sqlite") */
 .equ DRV_OPEN,     8    /* (h, err) open(path_cstr) */
@@ -31,11 +31,11 @@
 
 .equ DRV_ROW,  100
 .equ DRV_DONE, 101
+.equ DB_E_CANTOPEN, 14  /* DRV_OPENERR's code for a database that cannot be opened (SQLITE_CANTOPEN) */
 
 // --- CONN: one Illuminate\Database\Connection (persistent heap, one per
-//  thread and connection name; the thread's SQL block points at it:
-//  SQT_CONN). The handle stays open across requests; the per-request state
-//  (transaction level, query log) is reset by _db_request_end.
+//  thread and connection name; the thread's T_db_conn points at it). The handle stays open across requests; the per-request state
+//  (transaction level, query log) is reset by _database_request_end.
 .equ CN_DRV,     0      /* DRIVER* */
 .equ CN_H,       8      /* driver handle, 0 until the first query (PDO is lazy) */
 .equ CN_NAME,    16     /* cstr: the connection name ("sqlite") */

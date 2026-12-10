@@ -6,27 +6,25 @@
 //  Concerns/ManagesTransactions.php, QueryException.php,
 //  Connectors/SQLiteConnector.php.
 //
-//    (t,a,b) _db_facade(name_ptr, name_len, argv, argc)   DB::<name>(...)
-//    (t,a,b) _db_method(recv_slot, name_ptr, name_len, argv, argc)
+//    (t,a,b) _database_facade(name_ptr, name_len, argv, argc)   DB::<name>(...)
+//    (t,a,b) _database_method(recv_slot, name_ptr, name_len, argv, argc)
 //                                      a method of a connection object
-//    CONN*   _db_conn(name_ptr, name_len)   the thread's connection (len 0 =
+//    CONN*   _database_conn(name_ptr, name_len)   the thread's connection (len 0 =
 //                                      the default); 0 + an exception when
 //                                      the name is not configured
-//    void    _db_request_end()         roll back what the request left open,
+//    void    _database_request_end()         roll back what the request left open,
 //                                      reset the per-request state
-//    void    _db_thread_exit(conn)     close and free (the thread is ending)
-//    void    _db_on_thread_exit(ctx)   HOOK_THREAD_EXIT: _db_thread_exit of ctx's connection
-//    (p, l)  _db_cat(p1, l1, p2, l2)   arena concatenation, NUL-terminated
+//    void    _database_thread_exit(conn)     close and free (the thread is ending)
+//    void    _database_on_thread_exit(ctx)   HOOK_THREAD_EXIT: _database_thread_exit of ctx's connection
+//    (p, l)  _database_cat(p1, l1, p2, l2)   arena concatenation, NUL-terminated
 //
-//  One connection per thread (the thread's SQL block, SQT_CONN), opened at
+//  One connection per thread (T_db_conn, database/tvars.inc), opened at
 //  its first query and kept across requests, like a persistent PDO; its
 //  connector PRAGMAs run again at the first query of every request (Laravel
-//  connects per request). Errors are PHP exceptions (_val_throw): the class
+//  connects per request). Errors are PHP exceptions (_core_val_throw): the class
 //  and message Laravel throws.
 // ============================================================================
 .include "ingot.inc"
-.include "sqlite.inc"
-.include "sql.inc"
 .include "db.inc"
 
 .equ K_SELECT, 0
@@ -188,7 +186,7 @@ Lda1_\@:
 .macro THROW cls, msg
     LA x0, \cls
     LA x1, \msg
-    bl _val_throw
+    bl _core_val_throw
 .endm
 
 // x9 = the driver's function at offset \off (CN_DRV of x19)
@@ -216,7 +214,7 @@ Ld_int:                             // x0 = n
     LEAVE
 Ld_cstr:                            // x0 = cstr
     mov x19, x0
-    bl _str_len
+    bl _core_str_len
     mov x2, x0
     mov x1, x19
     mov x0, #V_STR
@@ -231,8 +229,8 @@ Ld_arr:                             // x0 = ARR*
 //  Small helpers
 // ===========================================================================
 
-// (p, l) _db_cat(p1, l1, p2, l2) — a new arena string p1 + p2 (NUL after it)
-FN _db_cat
+// (p, l) _database_cat(p1, l1, p2, l2) — a new arena string p1 + p2 (NUL after it)
+FN _database_cat
     ENTER
     mov x19, x0
     mov x20, x1
@@ -240,21 +238,21 @@ FN _db_cat
     mov x22, x3
     add x0, x20, x22
     add x0, x0, #1
-    bl _arena_alloc
+    bl _core_arena_alloc
     cbz x0, 8f
     mov x23, x0
     mov x1, x19
     mov x2, x20
-    bl _mem_copy
+    bl _core_mem_copy
     mov x1, x21
     mov x2, x22
-    bl _mem_copy
+    bl _core_mem_copy
     strb wzr, [x0]
     mov x0, x23
     add x1, x20, x22
     LEAVE
 8:  LA x0, l_e_oom
-    bl _val_set_error
+    bl _core_val_set_error
     LA x0, l_empty
     mov x1, #0
     LEAVE
@@ -266,11 +264,11 @@ cat_cstr:
     stp x0, x1, [sp, #16]
     str x2, [sp, #32]
     mov x0, x2
-    bl _str_len
+    bl _core_str_len
     mov x3, x0
     ldp x0, x1, [sp, #16]
     ldr x2, [sp, #32]
-    bl _db_cat
+    bl _database_cat
     ldp x29, x30, [sp], #48
     ret
 
@@ -282,11 +280,11 @@ cat_int:
     mov x1, x2
     mov x0, #V_INT
     mov x2, #0
-    bl _val_to_str
+    bl _core_val_to_str
     mov x2, x0
     mov x3, x1
     ldp x0, x1, [sp, #16]
-    bl _db_cat
+    bl _database_cat
     ldp x29, x30, [sp], #32
     ret
 
@@ -318,7 +316,7 @@ contains:
     mov x21, x2
     mov x24, x3
     mov x0, x21
-    bl _str_len
+    bl _core_str_len
     mov x22, x0
     mov x23, #0                     // start offset
 1:  add x9, x23, x22
@@ -356,12 +354,12 @@ env:
     bl _getenv
     cbz x0, 1f
     mov x19, x0
-    bl _str_len
+    bl _core_str_len
     mov x1, x0
     mov x0, x19
     b 9f
 1:  mov x0, x19
-    bl _env
+    bl _dotenv_env
     cbnz x0, 9f
     mov x1, #0
 9:  ldr x19, [sp, #16]
@@ -376,12 +374,12 @@ heap_cstr:
     mov x19, x0
     mov x20, x1
     add x0, x1, #1
-    bl _heap_alloc
+    bl _core_heap_alloc
     cbz x0, 9f
     str x0, [sp, #32]
     mov x1, x19
     mov x2, x20
-    bl _mem_copy
+    bl _core_mem_copy
     strb wzr, [x0]
     ldr x0, [sp, #32]
 9:  ldp x19, x20, [sp, #16]
@@ -392,7 +390,7 @@ heap_cstr:
 concurrency_error:
     ENTER
     mov x19, x0
-    bl _str_len
+    bl _core_str_len
     mov x20, x0
     LA x21, l_concurrency
 1:  ldr x2, [x21], #8
@@ -425,7 +423,7 @@ bind_value:
 9:  ret
 2:  stp x29, x30, [sp, #-16]!
     mov x29, sp
-    bl _val_to_str
+    bl _core_val_to_str
     mov x2, x1
     mov x1, x0
     mov x0, #V_STR
@@ -436,8 +434,8 @@ bind_value:
 //  Connections
 // ===========================================================================
 
-// CONN* _db_conn(name_ptr, name_len)
-FN _db_conn
+// CONN* _database_conn(name_ptr, name_len)
+FN _database_conn
     ENTER
     mov x19, x0
     mov x20, x1
@@ -452,21 +450,18 @@ FN _db_conn
 1:  mov x0, x19
     mov x1, x20
     LA x2, l_sqlite
-    bl _slice_eq_cstr
+    bl _core_slice_eq_cstr
     cbz x0, 80f
-    bl _sqlt_get
-    cbz x0, 90f
-    mov x21, x0
-    ldr x22, [x21, #SQT_CONN]
+    TLDG x22, T_db_conn             // the thread's connection
     cbnz x22, 70f
     // --- the connection, configured as config/database.php's sqlite block
     mov x0, #CN_SIZE
-    bl _heap_alloc
+    bl _core_heap_alloc
     cbz x0, 90f
     mov x22, x0
     LSTR x0, "db.sqlite"            // the drivers registry (Drivers/sqlite.s registers it)
-    bl _driver_find
-    cbz x0, 91f
+    bl _core_driver_find
+    cbz x0, 92f
     str x0, [x22, #CN_DRV]
     LA x9, l_sqlite
     str x9, [x22, #CN_NAME]
@@ -476,10 +471,10 @@ FN _db_conn
     sub sp, sp, #1024
     mov x0, sp
     mov x1, #992
-    bl _sys_getcwd
+    bl _platform_sys_getcwd
     cbnz x0, 2f
     mov x0, sp
-    bl _str_len
+    bl _core_str_len
     mov x1, x0
     mov x0, sp
     LA x2, l_dbfile
@@ -522,7 +517,7 @@ FN _db_conn
     mov x0, x23
     mov x1, x24
     LA x2, l_zero
-    bl _slice_eq_cstr
+    bl _core_slice_eq_cstr
     cbnz x0, 5f
     cbz x24, 5f
     mov x25, #-1
@@ -538,31 +533,32 @@ FN _db_conn
     cbnz x0, 5f
     mov x25, #1
 5:  str x25, [x22, #CN_FK]
-6:  str x22, [x21, #SQT_CONN]
+6:  TSTG x22, T_db_conn, x9
 70: mov x0, x22
     LEAVE
 80: LA x0, l_nc1                    // DatabaseManager::configuration()
     mov x1, #21
     mov x2, x19
     mov x3, x20
-    bl _db_cat
+    bl _database_cat
     LA x2, l_nc2
     bl cat_cstr
     mov x1, x0
     LA x0, l_exc_arg
-    bl _val_throw
+    bl _core_val_throw
     mov x0, #0
     LEAVE
 91: mov x0, x22
-    bl _heap_free
+    bl _core_heap_free
 90: LA x0, l_e_oom
-    bl _val_set_error
+    bl _core_val_set_error
     mov x0, #0
     LEAVE
-91: mov x0, x22                     // no sqlite driver linked into this program
-    bl _heap_free
-    LSTR x0, "Database driver [sqlite] is not linked"
-    bl _val_set_error
+92: mov x0, x22                     // no sqlite driver linked into this program
+    bl _core_heap_free                   // (ConnectionFactory::createConnector)
+    LA x0, l_exc_arg
+    LSTR x1, "Unsupported driver [sqlite]."
+    bl _core_val_throw
     mov x0, #0
     LEAVE
 
@@ -576,10 +572,10 @@ ensure_open:
     ldr x21, [x19, #CN_DB]
     mov x0, x21                     // in-memory databases: not supported
     LA x1, l_memory
-    bl _str_cmp_eq
+    bl _core_str_cmp_eq
     cbnz x0, 82f
     mov x0, x21
-    bl _str_len
+    bl _core_str_len
     mov x22, x0
     mov x0, x21
     mov x1, x22
@@ -590,7 +586,7 @@ ensure_open:
     mov x0, x21
     mov x1, x22
     LA x2, l_file
-    bl _slice_starts_cstr
+    bl _core_slice_starts_cstr
     cbnz x0, 82f
     mov x0, x21                     // realpath(): it must exist
     mov x1, #0
@@ -622,21 +618,21 @@ ensure_open:
     mov x1, #23
     mov x2, x21
     mov x3, x22
-    bl _db_cat
+    bl _database_cat
     LA x2, l_ne2
     bl cat_cstr
     mov x1, x0
     LA x0, l_exc_noexist
-    bl _val_throw
+    bl _core_val_throw
     mov x0, #1
     LEAVE
-82: mov x1, #SQ_CANTOPEN
+82: mov x1, #DB_E_CANTOPEN
 83: DRVF DRV_OPENERR                // PDO's connect error
     mov x0, x1
     blr x9
     mov x1, x0
     LA x0, l_exc_pdo
-    bl _val_throw
+    bl _core_val_throw
     mov x0, #1
     LEAVE
 84: mov x0, x19
@@ -655,7 +651,7 @@ pdo_throw:
     blr x9
     mov x1, x0
     LA x0, l_exc_pdo
-    bl _val_throw
+    bl _core_val_throw
     ldr x19, [sp, #16]
     ldp x29, x30, [sp], #32
     ret
@@ -677,14 +673,11 @@ pdo_exec:
     ldp x29, x30, [sp], #32
     ret
 
-// void _db_request_end() — as PHP ends a request: PDO's destructor rolls an
+// void _database_request_end() — as PHP ends a request: PDO's destructor rolls an
 // open transaction back; the next request starts at level 0, without a
 // query log, and runs the connector PRAGMAs again
-FN _db_request_end
-    TCTX x9
-    ldr x9, [x9, #TC_SQL]
-    cbz x9, 9f
-    ldr x0, [x9, #SQT_CONN]
+FN _database_request_end
+    TLDG x0, T_db_conn
     cbz x0, 9f
     ENTER
     mov x19, x0
@@ -704,20 +697,19 @@ FN _db_request_end
     LEAVE
 9:  ret
 
-// void _db_on_thread_exit(ctx) — HOOK_THREAD_EXIT (order 10, Database/registry.s):
+// void _database_on_thread_exit(ctx) — HOOK_THREAD_EXIT (order 10, Database/registry.s):
 // an exiting worker's connection is closed and freed before the SQL engine
-// frees the block that points at it (its hook runs at order 20)
-FN _db_on_thread_exit
+// frees its per-thread state (its hook runs at order 20)
+FN _database_on_thread_exit
     cbz x0, 9f
-    ldr x9, [x0, #TC_SQL]
-    cbz x9, 9f
-    ldr x0, [x9, #SQT_CONN]
-    str xzr, [x9, #SQT_CONN]
-    b _db_thread_exit
+    mov x9, x0
+    ldr x0, [x9, #T_db_conn]
+    str xzr, [x9, #T_db_conn]
+    b _database_thread_exit
 9:  ret
 
-// void _db_thread_exit(conn) — the thread's SQL block is being freed
-FN _db_thread_exit
+// void _database_thread_exit(conn) — the thread's SQL block is being freed
+FN _database_thread_exit
     cbz x0, 9f
     ENTER
     mov x19, x0
@@ -726,9 +718,9 @@ FN _db_thread_exit
     DRVF DRV_CLOSE
     blr x9
 1:  ldr x0, [x19, #CN_DB]
-    bl _heap_free
+    bl _core_heap_free
     mov x0, x19
-    bl _heap_free
+    bl _core_heap_free
     LEAVE
 9:  ret
 
@@ -736,9 +728,9 @@ FN _db_thread_exit
 //  Dispatch
 // ===========================================================================
 
-// (t,a,b) _db_facade(name_ptr, name_len, argv, argc) — DB::name(...): the
+// (t,a,b) _database_facade(name_ptr, name_len, argv, argc) — DB::name(...): the
 // DatabaseManager's connection() or a method of the default connection
-FN _db_facade
+FN _database_facade
     ENTER
     mov x19, x0
     mov x20, x1
@@ -755,8 +747,8 @@ FN _db_facade
     b.le 1f
     ldp x0, x1, [x21]
     ldr x2, [x21, #16]
-    bl _val_to_str
-1:  bl _db_conn
+    bl _core_val_to_str
+1:  bl _database_conn
     cbz x0, Ld_null
     mov x2, x0
     mov x0, #V_OBJECT
@@ -764,7 +756,7 @@ FN _db_facade
     LEAVE
 2:  mov x0, #0
     mov x1, #0
-    bl _db_conn
+    bl _database_conn
     cbz x0, Ld_null
     mov x1, x19
     mov x2, x20
@@ -773,8 +765,8 @@ FN _db_facade
     bl dispatch
     LEAVE
 
-// (t,a,b) _db_method(recv_slot, name_ptr, name_len, argv, argc)
-FN _db_method
+// (t,a,b) _database_method(recv_slot, name_ptr, name_len, argv, argc)
+FN _database_method
     ldr x0, [x0, #16]
     b dispatch
 
@@ -805,12 +797,12 @@ dispatch:
     mov x1, #45
     mov x2, x20
     mov x3, x21
-    bl _db_cat
+    bl _database_cat
     LA x2, l_bm2
     bl cat_cstr
     mov x1, x0
     LA x0, l_exc_badm
-    bl _val_throw
+    bl _core_val_throw
     b Ld_null
 
 // ===========================================================================
@@ -833,7 +825,7 @@ db_run:
     cbz x22, 1f
     ldp x0, x1, [x21]
     ldr x2, [x21, #16]
-    bl _val_to_str
+    bl _core_val_to_str
     mov x23, x0
     mov x24, x1
 1:  mov x25, #0
@@ -848,7 +840,7 @@ db_run:
 2:  mov x0, x19
     bl ensure_open
     cbnz x0, 90f
-    bl _now_us
+    bl _platform_now_us
     str x0, [sp]
     cmp x20, #K_UNPREPARED
     b.ne 10f
@@ -897,7 +889,7 @@ db_run:
     mov x3, x1
     LA x0, l_colon
     mov x1, #1
-    bl _db_cat
+    bl _database_cat
 14: mov x2, x1
     mov x1, x0
     mov x0, x26
@@ -922,7 +914,7 @@ db_run:
     b.ne 40f
     // --- select: fetchAll(PDO::FETCH_OBJ) ---
     mov x0, #4
-    bl _arr_new
+    bl _core_arr_new
     str x0, [sp, #16]
 31: mov x0, x26
     DRVF DRV_STEP
@@ -938,7 +930,7 @@ db_run:
     DRVF DRV_NCOL
     blr x9
     mov x27, x0
-    bl _arr_new
+    bl _core_arr_new
     ldr x9, [x0, #ARR_FLAGS]        // a stdClass
     orr x9, x9, #ARRF_OBJECT
     str x9, [x0, #ARR_FLAGS]
@@ -954,7 +946,7 @@ db_run:
     mov x2, x0
     mov x1, #V_STR
     ldr x0, [sp, #24]
-    bl _arr_slot
+    bl _core_arr_slot
     str x0, [sp, #32]
     mov x0, x26
     mov x1, x28
@@ -966,7 +958,7 @@ db_run:
     add x28, x28, #1
     b 33b
 34: ldr x0, [sp, #16]
-    bl _arr_push
+    bl _core_arr_push
     mov x9, #V_ARRAY
     ldr x10, [sp, #24]
     stp x9, x10, [x0]
@@ -995,7 +987,7 @@ db_run:
     cmp x20, #K_SELECT
     b.ne 61f
     mov x0, #1
-    bl _arr_new
+    bl _core_arr_new
     mov x10, x0
     mov x9, #V_ARRAY
     b 70f
@@ -1007,7 +999,7 @@ db_run:
 70: stp x9, x10, [sp, #16]          // the result; then logQuery()
     ldr x9, [x19, #CN_LOG]
     cbz x9, 79f
-    bl _now_us
+    bl _platform_now_us
     ldr x9, [sp]
     sub x0, x0, x9
     mov x1, x25
@@ -1043,12 +1035,12 @@ log_query:
     ldr x0, [x19, #CN_QLOG]
     cbnz x0, 1f
     mov x0, #4
-    bl _arr_new
+    bl _core_arr_new
     str x0, [x19, #CN_QLOG]
-1:  bl _arr_push
+1:  bl _core_arr_push
     mov x24, x0
     mov x0, #4
-    bl _arr_new
+    bl _core_arr_new
     mov x25, x0
     mov x9, #V_ARRAY
     stp x9, x25, [x24]
@@ -1057,7 +1049,7 @@ log_query:
     mov x1, #V_STR
     LA x2, l_k_query
     mov x3, #5
-    bl _arr_slot
+    bl _core_arr_slot
     mov x9, #V_STR
     stp x9, x21, [x0]
     str x22, [x0, #16]
@@ -1065,12 +1057,12 @@ log_query:
     mov x1, #V_STR
     LA x2, l_k_bindings
     mov x3, #8
-    bl _arr_slot
+    bl _core_arr_slot
     mov x26, x0
     mov x9, x20
     cbnz x9, 2f
     mov x0, #1
-    bl _arr_new
+    bl _core_arr_new
     mov x9, x0
 2:  str xzr, [x9, #ARR_OWNER]       // shared copy (copy-on-write)
     mov x10, #V_ARRAY
@@ -1080,7 +1072,7 @@ log_query:
     mov x1, #V_STR
     LA x2, l_k_time
     mov x3, #4
-    bl _arr_slot
+    bl _core_arr_slot
     add x9, x23, #5                 // round(µs / 1000, 2)
     mov x10, #10
     udiv x9, x9, x10
@@ -1096,7 +1088,7 @@ log_query:
     mov x1, #V_STR
     LA x2, l_k_rwt
     mov x3, #13
-    bl _arr_slot
+    bl _core_arr_slot
     mov x9, #V_STR
     LA x10, l_write
     stp x9, x10, [x0]
@@ -1119,7 +1111,7 @@ query_exception:
     ldr x0, [x19, #CN_H]
     blr x9
     mov x23, x0                     // the PDO message
-    bl _str_len
+    bl _core_str_len
     mov x24, x0
     mov x0, x23
     mov x1, x24
@@ -1148,7 +1140,7 @@ query_exception:
 2:  ldp x0, x1, [sp]                // the segment before the '?'
     add x2, x20, x26
     sub x3, x27, x26
-    bl _db_cat
+    bl _database_cat
     stp x0, x1, [sp]
     add x27, x27, #1
     mov x26, x27
@@ -1167,11 +1159,11 @@ query_exception:
     cmp x0, #V_BOOL
     b.ne 3f
     mov x0, #V_INT
-3:  bl _val_to_str
+3:  bl _core_val_to_str
     mov x2, x0
     mov x3, x1
     ldp x0, x1, [sp]
-    bl _db_cat
+    bl _database_cat
     stp x0, x1, [sp]
     b 1b
 4:  ldp x0, x1, [sp]
@@ -1182,7 +1174,7 @@ query_exception:
 5:  ldp x0, x1, [sp]                // the rest, then ")"
     add x2, x20, x26
     sub x3, x21, x26
-    bl _db_cat
+    bl _database_cat
     LA x2, l_m_close
     bl cat_cstr
     mov x25, x0
@@ -1196,7 +1188,7 @@ query_exception:
     cmp x0, #0
     csel x0, x10, x9, ne
     mov x1, x25
-    bl _val_throw
+    bl _core_val_throw
     add sp, sp, #16
     LEAVE
 
@@ -1401,7 +1393,7 @@ DBH dm_rollback
     DARG 0
     cmp x0, #V_NULL
     b.le 1f
-    bl _val_to_int
+    bl _core_val_to_int
     mov x1, x0
     b 2f
 1:  ldr x9, [x19, #CN_TXN]
@@ -1431,7 +1423,7 @@ DBH dm_transaction
     cmp x21, #2
     b.lo 1f
     DARG 1
-    bl _val_to_int
+    bl _core_val_to_int
     mov x22, x0
 1:  mov x23, #1
 2:  cmp x23, x22
@@ -1443,7 +1435,7 @@ DBH dm_transaction
     ldr x2, [sp, #16]
     add x3, sp, #24
     mov x4, #1
-    bl _val_call
+    bl _core_val_call
     mov x24, x0
     mov x25, x1
     mov x26, x2
@@ -1469,7 +1461,7 @@ DBH dm_transaction
     TLDG x9, T_val_exc
     TLDG x10, T_val_error
     stp x9, x10, [sp, #48]
-    bl _val_clear_error
+    bl _core_val_clear_error
     ldr x0, [sp, #56]
     bl concurrency_error
     mov x27, x0
@@ -1480,13 +1472,13 @@ DBH dm_transaction
     mov x0, x19                     // deadlock in a nested transaction
     sub x1, x9, #1
     bl perform_rollback
-    bl _val_clear_error             // (its failure is ignored)
+    bl _core_val_clear_error             // (its failure is ignored)
     ldr x9, [x19, #CN_TXN]
     sub x9, x9, #1
     str x9, [x19, #CN_TXN]
     LA x0, l_exc_deadlock
     ldr x1, [sp, #56]
-    bl _val_throw
+    bl _core_val_throw
     b 90f
 31: ldr x9, [x19, #CN_TXN]          // rollBack()
     sub x1, x9, #1
@@ -1501,9 +1493,9 @@ DBH dm_transaction
 32: ldp x0, x1, [sp, #48]           // throw $e
     cbnz x0, 33f
     mov x0, x1
-    bl _val_set_error
+    bl _core_val_set_error
     b 90f
-33: bl _val_throw
+33: bl _core_val_throw
     b 90f
 40: // handleCommitTransactionException
     TLDG x9, T_val_exc
@@ -1518,7 +1510,7 @@ DBH dm_transaction
     cbz x0, 90f
     cmp x23, x22
     b.ge 90f
-    bl _val_clear_error
+    bl _core_val_clear_error
     ldr x0, [x19, #CN_H]
     DRVF DRV_INTXN
     blr x9
@@ -1551,7 +1543,7 @@ DBH dm_get_log
     ldr x0, [x19, #CN_QLOG]
     cbnz x0, 1f
     mov x0, #1
-    bl _arr_new
+    bl _core_arr_new
     b Ld_arr
 1:  str xzr, [x0, #ARR_OWNER]       // the caller gets a copy
     b Ld_arr
